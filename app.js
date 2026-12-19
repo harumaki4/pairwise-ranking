@@ -83,6 +83,18 @@
     }
   ];
 
+  const OFFICE_CHAIR_BULK_ITEMS = [
+    { name: 'ハーマンミラー アーロン リマスタード', price: null, category: 'ハーマンミラー', memo: '前傾: 5°' },
+    { name: 'ハーマンミラー セイル', price: null, category: 'ハーマンミラー', memo: '前傾対応' },
+    { name: 'オカムラ シルフィー', price: null, category: 'オカムラ', memo: '前傾: 最大10°' },
+    { name: 'エルゴヒューマン PRO2', price: null, category: 'エルゴヒューマン', memo: '前傾チルト' },
+    { name: 'エルゴヒューマン FIT2', price: null, category: 'エルゴヒューマン', memo: '前傾チルト' },
+    { name: 'エルゴヒューマン ENJOY2', price: null, category: 'エルゴヒューマン', memo: '前傾チルト' },
+    { name: 'イトーキ バーテブラ03', price: null, category: 'イトーキ', memo: '座面前傾対応' },
+    { name: 'FlexiSpot C7 Pro', price: null, category: 'FlexiSpot', memo: '前傾チルト' },
+    { name: 'FlexiSpot C7 Morpher', price: null, category: 'FlexiSpot', memo: '前傾: 最大10°' }
+  ];
+
   let state = {
     activeGroupId: DEFAULT_GROUP_ID,
     groups: [
@@ -753,6 +765,11 @@
     bulkAddItemsToGroup(targetGroup, DESK_SPEAKER_BULK_ITEMS, 'デスクスピーカー');
   }
 
+  function addBulkOfficeChairs() {
+    const targetGroup = findOrCreateGroupByName('オフィスチェア');
+    bulkAddItemsToGroup(targetGroup, OFFICE_CHAIR_BULK_ITEMS, 'オフィスチェア');
+  }
+
   function addSampleItems() {
     const samples = [
       { name: 'Sony WF-1000XM5', price: 33000, category: '完全ワイヤレス', memo: '業界最高クラスノイキャン、軽量小型、LDAC対応' },
@@ -933,6 +950,7 @@
     document.getElementById('item-form').addEventListener('submit', handleItemFormSubmit);
     document.getElementById('btn-cancel-edit').addEventListener('click', resetItemForm);
     document.getElementById('btn-bulk-speakers').addEventListener('click', addBulkDeskSpeakers);
+    document.getElementById('btn-bulk-chairs').addEventListener('click', addBulkOfficeChairs);
     document.getElementById('btn-load-sample').addEventListener('click', addSampleItems);
 
     document.getElementById('items-list').addEventListener('click', (e) => {
