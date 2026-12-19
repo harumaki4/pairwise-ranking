@@ -1,89 +1,93 @@
 /**
  * app.js
- * UI制御・状態管理・localStorage永続化・JSONバックアップ/復元・PDFデータ一括追加
+ * UI制御・グループ管理・状態管理・localStorage永続化・JSONバックアップ/復元
  */
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'pairwise_product_ranking_v1';
+  const DEFAULT_GROUP_ID = 'grp_default';
 
-  // desk_speakers_grouped_specs (1).pdf に記載のスピーカー群（グループA〜D / 12機種）
   const DESK_SPEAKER_BULK_ITEMS = [
     {
       name: 'Polk Signature Elite ES10',
       price: null,
-      category: 'デスクスピーカー / グループA',
+      category: 'グループA',
       memo: '2.1/3.0系 / 80 Hz-40 kHz / 84 dB / 4-8Ω / 100 mm / 25 mm'
     },
     {
       name: 'DALI SPEKTOR 1',
       price: null,
-      category: 'デスクスピーカー / グループA',
+      category: 'グループA',
       memo: '4.8系 / 59 Hz-26 kHz / 83 dB / 6Ω / 114 mm / 21 mm'
     },
     {
       name: 'DALI KUPID',
       price: null,
-      category: 'デスクスピーカー / グループA',
+      category: 'グループA',
       memo: '4.9系 / 63 Hz-25 kHz / 83 dB / 4Ω / 114 mm / 26 mm'
     },
     {
       name: 'Wharfedale DIAMOND 12.0i',
       price: null,
-      category: 'デスクスピーカー / グループA',
+      category: 'グループA',
       memo: '70 Hz - 20 kHz / 87 dB / 4Ω / 100 mm / 25 mm'
     },
     {
       name: 'DALI OPTICON 1 Mk2',
       price: null,
-      category: 'デスクスピーカー / グループB',
+      category: 'グループB',
       memo: '11.9系 / 62 Hz-25 kHz / 85 dB / 4Ω / 120 mm / 29 mm'
     },
     {
       name: 'DALI OBERON 1',
       price: null,
-      category: 'デスクスピーカー / グループB',
+      category: 'グループB',
       memo: '5.9/7.5系 / 51 Hz-26 kHz / 86 dB / 6Ω / 133 mm / 29 mm'
     },
     {
       name: 'DALI SONIK 1',
       price: null,
-      category: 'デスクスピーカー / グループB',
+      category: 'グループB',
       memo: '6.7/9.0系 / 50 Hz-26 kHz / 86 dB / 6Ω / 130 mm / 29 mm'
     },
     {
       name: 'B&W 607 S3',
       price: null,
-      category: 'デスクスピーカー / グループB',
+      category: 'グループB',
       memo: '10.7/11.3系 / 52 Hz-28 kHz / 84 dB / 8Ω(3.0) / 130 mm / 25 mm'
     },
     {
       name: 'DALI SPEKTOR 2',
       price: null,
-      category: 'デスクスピーカー / グループB',
+      category: 'グループB',
       memo: '5.9系 / 54 Hz-26 kHz / 84.5 dB / 6Ω / 133 mm / 25 mm'
     },
     {
       name: 'KEF Q1 Meta',
       price: null,
-      category: 'デスクスピーカー / グループB',
+      category: 'グループB',
       memo: '7.9/8.8系 / 51 Hz-20 kHz / 86 dB / 4Ω(3.2) / 130 mm Uni-Q / 25 mm'
     },
     {
       name: 'Polk Signature Elite ES15',
       price: null,
-      category: 'デスクスピーカー / グループB',
+      category: 'グループB',
       memo: '4.6系 / 48 Hz - 40 kHz / 85 dB / 8Ω / 133 mm / 25 mm'
     },
     {
       name: 'Wharfedale DIAMOND 12.1',
       price: null,
-      category: 'デスクスピーカー / グループC',
+      category: 'グループC',
       memo: '5.0系 / 65 Hz-20 kHz / 88 dB / 4Ω / 130 mm / 25 mm'
     }
   ];
 
   let state = {
+    activeGroupId: DEFAULT_GROUP_ID,
+    groups: [
+      { id: DEFAULT_GROUP_ID, name: 'デフォルト' }
+    ],
     items: [],
     comparisons: []
   };
@@ -91,17 +95,69 @@
   let currentPair = null;
   let lastPairKey = null;
 
+  function generateId(prefix) {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function ensureGroupsIntegrity() {
+    if (!Array.isArray(state.groups) || state.groups.length === 0) {
+      state.groups = [{ id: DEFAULT_GROUP_ID, name: 'デフォルト' }];
+    }
+    const validGroupIds = new Set(state.groups.map((g) => g.id));
+    if (!validGroupIds.has(state.activeGroupId)) {
+      state.activeGroupId = state.groups[0].id;
+    }
+    state.items.forEach((item) => {
+      if (!item.groupId || !validGroupIds.has(item.groupId)) {
+        item.groupId = state.groups[0].id;
+      }
+    });
+    const itemGroupMap = new Map(state.items.map((it) => [it.id, it.groupId]));
+    state.comparisons = state.comparisons.filter((c) => {
+      const lg = itemGroupMap.get(c.leftId);
+      const rg = itemGroupMap.get(c.rightId);
+      if (!lg || !rg || lg !== rg || c.leftId === c.rightId) return false;
+      c.groupId = lg;
+      return true;
+    });
+  }
+
+  function getActiveGroup() {
+    return state.groups.find((g) => g.id === state.activeGroupId) || state.groups[0];
+  }
+
+  function getActiveItems() {
+    return state.items.filter((item) => item.groupId === state.activeGroupId);
+  }
+
+  function getActiveComparisons() {
+    return state.comparisons.filter((c) => c.groupId === state.activeGroupId);
+  }
+
+  function findOrCreateGroupByName(groupName) {
+    const existing = state.groups.find((g) => g.name.trim() === groupName.trim());
+    if (existing) return existing;
+    const newGroup = {
+      id: generateId('grp'),
+      name: groupName.trim()
+    };
+    state.groups.push(newGroup);
+    return newGroup;
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.items) && Array.isArray(parsed.comparisons)) {
+        state.groups = Array.isArray(parsed.groups) && parsed.groups.length > 0
+          ? parsed.groups
+          : [{ id: DEFAULT_GROUP_ID, name: 'デフォルト' }];
+        state.activeGroupId = parsed.activeGroupId || state.groups[0].id;
         state.items = parsed.items;
-        const validIds = new Set(state.items.map((item) => item.id));
-        state.comparisons = parsed.comparisons.filter(
-          (c) => validIds.has(c.leftId) && validIds.has(c.rightId) && c.leftId !== c.rightId
-        );
+        state.comparisons = parsed.comparisons;
+        ensureGroupsIntegrity();
       }
     } catch (err) {
       console.error('データの読み込みに失敗しました:', err);
@@ -115,10 +171,6 @@
       alert('ブラウザへのデータ保存に失敗しました。JSONバックアップを推奨します。');
       console.error(err);
     }
-  }
-
-  function generateId(prefix) {
-    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
   function formatPrice(price) {
@@ -140,6 +192,103 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+  }
+
+  function renderGroupBar() {
+    const sel = document.getElementById('select-active-group');
+    const delBtn = document.getElementById('btn-delete-group');
+    if (!sel) return;
+
+    sel.innerHTML = state.groups
+      .map((g) => {
+        const count = state.items.filter((it) => it.groupId === g.id).length;
+        return `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)} (${count}件)</option>`;
+      })
+      .join('');
+    sel.value = state.activeGroupId;
+
+    if (delBtn) {
+      delBtn.disabled = state.groups.length <= 1;
+    }
+  }
+
+  function getCurrentTabName() {
+    const activeBtn = document.querySelector('.tab-btn.active');
+    return activeBtn ? activeBtn.dataset.tab : 'compare';
+  }
+
+  function refreshCurrentView() {
+    renderGroupBar();
+    updateBadge();
+    const tab = getCurrentTabName();
+    if (tab === 'compare') renderCompareView();
+    if (tab === 'ranking') renderRankingView();
+    if (tab === 'items') renderItemsView();
+    if (tab === 'data') renderDataView();
+  }
+
+  function switchGroup(groupId) {
+    if (groupId === state.activeGroupId) return;
+    if (!state.groups.some((g) => g.id === groupId)) return;
+    state.activeGroupId = groupId;
+    currentPair = null;
+    lastPairKey = null;
+    document.getElementById('last-action-banner').classList.add('hidden');
+    resetItemForm();
+    saveState();
+    refreshCurrentView();
+  }
+
+  function addNewGroup() {
+    const name = prompt('新しいグループ名を入力してください（例: 電子レンジ、オフィスチェア）');
+    if (!name || !name.trim()) return;
+    const trimmed = name.trim();
+    const newGroup = {
+      id: generateId('grp'),
+      name: trimmed
+    };
+    state.groups.push(newGroup);
+    state.activeGroupId = newGroup.id;
+    currentPair = null;
+    lastPairKey = null;
+    document.getElementById('last-action-banner').classList.add('hidden');
+    resetItemForm();
+    saveState();
+    refreshCurrentView();
+  }
+
+  function renameActiveGroup() {
+    const group = getActiveGroup();
+    if (!group) return;
+    const nextName = prompt('グループ名を変更してください:', group.name);
+    if (!nextName || !nextName.trim()) return;
+    group.name = nextName.trim();
+    saveState();
+    renderGroupBar();
+  }
+
+  function deleteActiveGroup() {
+    if (state.groups.length <= 1) {
+      alert('最低1つのグループが必要なため削除できません。');
+      return;
+    }
+    const group = getActiveGroup();
+    const itemCount = getActiveItems().length;
+    const cmpCount = getActiveComparisons().length;
+    const msg = `グループ「${group.name}」を削除しますか？
+含まれる商品 ${itemCount}件 と比較履歴 ${cmpCount}件 も同時に削除されます。`;
+    if (!confirm(msg)) return;
+
+    state.items = state.items.filter((it) => it.groupId !== group.id);
+    state.comparisons = state.comparisons.filter((c) => c.groupId !== group.id);
+    state.groups = state.groups.filter((g) => g.id !== group.id);
+    state.activeGroupId = state.groups[0].id;
+    currentPair = null;
+    lastPairKey = null;
+    document.getElementById('last-action-banner').classList.add('hidden');
+    resetItemForm();
+    saveState();
+    refreshCurrentView();
   }
 
   window.switchTab = function (tabName) {
@@ -164,7 +313,8 @@
       alert('同じ商品同士は比較できません。別の商品を選んでください。');
       return;
     }
-    const itemMap = new Map(state.items.map((item) => [item.id, item]));
+    const activeItems = getActiveItems();
+    const itemMap = new Map(activeItems.map((item) => [item.id, item]));
     const left = itemMap.get(leftId);
     const right = itemMap.get(rightId);
     if (!left || !right) return;
@@ -172,13 +322,13 @@
     renderCompareView();
   }
 
-  function renderPairSelectors(validComparisons) {
+  function renderPairSelectors(activeItems, validComparisons) {
     const leftSelect = document.getElementById('select-left-item');
     const rightSelect = document.getElementById('select-right-item');
     const startBtn = document.getElementById('btn-start-manual-pair');
     if (!leftSelect || !rightSelect) return;
 
-    if (!state.items || state.items.length < 2) {
+    if (!activeItems || activeItems.length < 2) {
       const emptyOpt = '<option value="">商品を2つ以上登録してください</option>';
       leftSelect.innerHTML = emptyOpt;
       rightSelect.innerHTML = emptyOpt;
@@ -201,7 +351,7 @@
     const prevLeft = leftSelect.value;
     const prevRight = rightSelect.value;
 
-    const optionsHtml = state.items
+    const optionsHtml = activeItems
       .map((item) => {
         const cnt = countById.get(item.id) || 0;
         const safeId = String(item.id || '').replace(/"/g, '&quot;');
@@ -212,21 +362,21 @@
     leftSelect.innerHTML = optionsHtml;
     rightSelect.innerHTML = optionsHtml;
 
-    const validIdSet = new Set(state.items.map((it) => it.id));
+    const validIdSet = new Set(activeItems.map((it) => it.id));
     if (currentPair && validIdSet.has(currentPair.left.id) && validIdSet.has(currentPair.right.id)) {
       leftSelect.value = currentPair.left.id;
       rightSelect.value = currentPair.right.id;
     } else {
-      leftSelect.value = validIdSet.has(prevLeft) ? prevLeft : state.items[0].id;
-      rightSelect.value = validIdSet.has(prevRight) ? prevRight : state.items[1].id;
+      leftSelect.value = validIdSet.has(prevLeft) ? prevLeft : activeItems[0].id;
+      rightSelect.value = validIdSet.has(prevRight) ? prevRight : activeItems[1].id;
     }
   }
 
-  function renderRecommendedBattles(rankings) {
+  function renderRecommendedBattles(activeItems, activeComparisons, rankings) {
     const container = document.getElementById('recommended-battles-list');
     if (!container) return;
 
-    const recs = window.RankingEngine.getRecommendedBattles(state.items, state.comparisons, {
+    const recs = window.RankingEngine.getRecommendedBattles(activeItems, activeComparisons, {
       limit: 4,
       currentRankings: rankings
     });
@@ -250,24 +400,28 @@
   }
 
   function pickNextPair(forceDifferent = false) {
-    if (state.items.length < 2) {
+    const activeItems = getActiveItems();
+    const activeComparisons = getActiveComparisons();
+    if (activeItems.length < 2) {
       currentPair = null;
       return;
     }
-    const rankings = window.RankingEngine.calculateBradleyTerry(state.items, state.comparisons);
+    const rankings = window.RankingEngine.calculateBradleyTerry(activeItems, activeComparisons);
     const excludeKey = forceDifferent && currentPair
       ? getPairKey(currentPair.left.id, currentPair.right.id)
       : lastPairKey;
 
-    currentPair = window.RankingEngine.selectNextPair(state.items, state.comparisons, {
+    currentPair = window.RankingEngine.selectNextPair(activeItems, activeComparisons, {
       excludePairKey: excludeKey,
       currentRankings: rankings
     });
   }
 
   function renderCompareView() {
-    const n = state.items.length;
-    const validComparisons = state.comparisons.filter((c) => c.result !== 'skip');
+    const activeItems = getActiveItems();
+    const activeComparisons = getActiveComparisons();
+    const n = activeItems.length;
+    const validComparisons = activeComparisons.filter((c) => c.result !== 'skip');
     const totalPossiblePairs = n >= 2 ? (n * (n - 1)) / 2 : 0;
 
     document.getElementById('compare-progress-text').textContent =
@@ -286,7 +440,7 @@
     emptyEl.classList.add('hidden');
     arenaEl.classList.remove('hidden');
 
-    const itemMap = new Map(state.items.map((item) => [item.id, item]));
+    const itemMap = new Map(activeItems.map((item) => [item.id, item]));
     if (
       !currentPair ||
       !itemMap.has(currentPair.left.id) ||
@@ -322,9 +476,9 @@
     document.getElementById('right-memo').textContent = right.memo || '（メモなし）';
     document.getElementById('right-stats').textContent = `これまでの比較: ${countById.get(right.id) || 0}回`;
 
-    const rankings = window.RankingEngine.calculateBradleyTerry(state.items, state.comparisons);
-    renderPairSelectors(validComparisons);
-    renderRecommendedBattles(rankings);
+    const rankings = window.RankingEngine.calculateBradleyTerry(activeItems, activeComparisons);
+    renderPairSelectors(activeItems, validComparisons);
+    renderRecommendedBattles(activeItems, activeComparisons, rankings);
   }
 
   function recordComparison(result) {
@@ -332,6 +486,7 @@
 
     const record = {
       id: generateId('cmp'),
+      groupId: state.activeGroupId,
       leftId: currentPair.left.id,
       rightId: currentPair.right.id,
       result,
@@ -360,11 +515,19 @@
   }
 
   function undoLastComparison() {
-    if (state.comparisons.length === 0) return;
-    const removed = state.comparisons.pop();
+    let lastIdx = -1;
+    for (let i = state.comparisons.length - 1; i >= 0; i--) {
+      if (state.comparisons[i].groupId === state.activeGroupId) {
+        lastIdx = i;
+        break;
+      }
+    }
+    if (lastIdx === -1) return;
+
+    const [removed] = state.comparisons.splice(lastIdx, 1);
     saveState();
 
-    const itemMap = new Map(state.items.map((item) => [item.id, item]));
+    const itemMap = new Map(getActiveItems().map((item) => [item.id, item]));
     if (itemMap.has(removed.leftId) && itemMap.has(removed.rightId)) {
       currentPair = {
         left: itemMap.get(removed.leftId),
@@ -376,12 +539,14 @@
   }
 
   function renderRankingView() {
+    const activeItems = getActiveItems();
+    const activeComparisons = getActiveComparisons();
     const emptyEl = document.getElementById('ranking-empty-state');
     const tableWrap = document.getElementById('ranking-table-wrapper');
     const noticeEl = document.getElementById('ranking-notice');
     const tbody = document.getElementById('ranking-tbody');
 
-    if (state.items.length === 0) {
+    if (activeItems.length === 0) {
       emptyEl.classList.remove('hidden');
       tableWrap.classList.add('hidden');
       noticeEl.classList.add('hidden');
@@ -391,7 +556,7 @@
     emptyEl.classList.add('hidden');
     tableWrap.classList.remove('hidden');
 
-    const rankings = window.RankingEngine.calculateBradleyTerry(state.items, state.comparisons);
+    const rankings = window.RankingEngine.calculateBradleyTerry(activeItems, activeComparisons);
     const uncomparedCount = rankings.filter((r) => r.count === 0).length;
     const lowConfCount = rankings.filter((r) => r.count > 0 && r.count < 3).length;
 
@@ -430,18 +595,20 @@
   }
 
   function updateBadge() {
-    document.getElementById('item-count-badge').textContent = String(state.items.length);
+    document.getElementById('item-count-badge').textContent = String(getActiveItems().length);
   }
 
   function renderItemsView() {
     updateBadge();
+    renderGroupBar();
+    const activeItems = getActiveItems();
     const listEl = document.getElementById('items-list');
-    if (state.items.length === 0) {
-      listEl.innerHTML = '<div class="empty-box"><p>まだ商品が登録されていません。フォームから追加するか、「デスクスピーカー一括追加 (12件)」をお試しください。</p></div>';
+    if (activeItems.length === 0) {
+      listEl.innerHTML = '<div class="empty-box"><p>このグループにはまだ商品が登録されていません。フォームから追加するか、一括追加ボタンをお試しください。</p></div>';
       return;
     }
 
-    listEl.innerHTML = state.items
+    listEl.innerHTML = activeItems
       .map(
         (item) => `
         <div class="item-row-card">
@@ -494,6 +661,7 @@
     } else {
       state.items.push({
         id: generateId('itm'),
+        groupId: state.activeGroupId,
         name,
         price,
         category,
@@ -544,8 +712,12 @@
     renderItemsView();
   }
 
-  function bulkAddItems(presetList, labelName) {
-    const existingNames = new Set(state.items.map((it) => it.name.trim().toLowerCase()));
+  function bulkAddItemsToGroup(targetGroup, presetList, labelName) {
+    const existingNames = new Set(
+      state.items
+        .filter((it) => it.groupId === targetGroup.id)
+        .map((it) => it.name.trim().toLowerCase())
+    );
     let addedCount = 0;
     let skippedCount = 0;
 
@@ -558,6 +730,7 @@
       existingNames.add(key);
       state.items.push({
         id: generateId('itm'),
+        groupId: targetGroup.id,
         name: s.name,
         price: s.price ?? null,
         category: s.category || '',
@@ -567,13 +740,17 @@
       addedCount += 1;
     });
 
+    state.activeGroupId = targetGroup.id;
+    currentPair = null;
+    lastPairKey = null;
     saveState();
-    renderItemsView();
-    alert(`${labelName}を ${addedCount}件 追加しました${skippedCount > 0 ? `（重複 ${skippedCount}件 はスキップ）` : ''}。`);
+    refreshCurrentView();
+    alert(`グループ「${targetGroup.name}」に${labelName}を ${addedCount}件 追加しました${skippedCount > 0 ? `（重複 ${skippedCount}件 はスキップ）` : ''}。`);
   }
 
   function addBulkDeskSpeakers() {
-    bulkAddItems(DESK_SPEAKER_BULK_ITEMS, 'デスクスピーカー');
+    const targetGroup = findOrCreateGroupByName('デスクスピーカー');
+    bulkAddItemsToGroup(targetGroup, DESK_SPEAKER_BULK_ITEMS, 'デスクスピーカー');
   }
 
   function addSampleItems() {
@@ -589,16 +766,19 @@
       { name: 'Beats Studio Buds +', price: 24800, category: '完全ワイヤレス', memo: 'スケルトンデザイン、Apple/Android両対応のワンタッチ接続' },
       { name: 'Nothing Ear (a)', price: 14800, category: '完全ワイヤレス', memo: '独特のデザイン、軽量でコスパ優秀、ChatGPT連携' }
     ];
-    bulkAddItems(samples, 'イヤホンサンプル');
+    const targetGroup = getActiveGroup();
+    bulkAddItemsToGroup(targetGroup, samples, 'イヤホンサンプル');
   }
 
   function renderDataView() {
     const listEl = document.getElementById('history-list');
-    const itemMap = new Map(state.items.map((item) => [item.id, item.name]));
-    const recent = state.comparisons.slice(-30).reverse();
+    const activeItems = getActiveItems();
+    const activeComparisons = getActiveComparisons();
+    const itemMap = new Map(activeItems.map((item) => [item.id, item.name]));
+    const recent = activeComparisons.slice(-30).reverse();
 
     if (recent.length === 0) {
-      listEl.innerHTML = '<li>比較履歴はまだありません。</li>';
+      listEl.innerHTML = '<li>このグループの比較履歴はまだありません。</li>';
       return;
     }
 
@@ -617,15 +797,20 @@
       .join('');
   }
 
-  function exportJsonData() {
-    const payload = {
+  function buildExportPayload() {
+    return {
       app: 'pairwise-product-ranking',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
+      activeGroupId: state.activeGroupId,
+      groups: state.groups,
       items: state.items,
       comparisons: state.comparisons
     };
-    const jsonStr = JSON.stringify(payload, null, 2);
+  }
+
+  function exportJsonData() {
+    const jsonStr = JSON.stringify(buildExportPayload(), null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
 
@@ -640,14 +825,7 @@
   }
 
   async function copyJsonToClipboard() {
-    const payload = {
-      app: 'pairwise-product-ranking',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      items: state.items,
-      comparisons: state.comparisons
-    };
-    const jsonStr = JSON.stringify(payload, null, 2);
+    const jsonStr = JSON.stringify(buildExportPayload(), null, 2);
     try {
       await navigator.clipboard.writeText(jsonStr);
       alert('バックアップ用JSONをクリップボードにコピーしました。');
@@ -664,10 +842,20 @@
         throw new Error('JSONの形式が正しくありません。');
       }
 
+      const restoredGroups = Array.isArray(parsed.groups) && parsed.groups.length > 0
+        ? parsed.groups
+            .filter((g) => g && typeof g.id === 'string' && typeof g.name === 'string')
+            .map((g) => ({ id: g.id, name: g.name }))
+        : [{ id: DEFAULT_GROUP_ID, name: 'デフォルト' }];
+
+      const defaultGid = restoredGroups[0].id;
+      const validGroupIds = new Set(restoredGroups.map((g) => g.id));
+
       const validItems = parsed.items
         .filter((it) => it && typeof it.id === 'string' && typeof it.name === 'string')
         .map((it) => ({
           id: it.id,
+          groupId: it.groupId && validGroupIds.has(it.groupId) ? it.groupId : defaultGid,
           name: it.name,
           price: it.price ?? null,
           category: it.category || '',
@@ -675,23 +863,31 @@
           createdAt: it.createdAt || new Date().toISOString()
         }));
 
-      const validIds = new Set(validItems.map((it) => it.id));
+      const itemGroupMap = new Map(validItems.map((it) => [it.id, it.groupId]));
       const validComparisons = parsed.comparisons.filter(
         (c) =>
           c &&
-          validIds.has(c.leftId) &&
-          validIds.has(c.rightId) &&
+          itemGroupMap.has(c.leftId) &&
+          itemGroupMap.has(c.rightId) &&
+          itemGroupMap.get(c.leftId) === itemGroupMap.get(c.rightId) &&
           c.leftId !== c.rightId &&
           ['left', 'right', 'draw'].includes(c.result)
-      );
+      ).map((c) => ({
+        ...c,
+        groupId: itemGroupMap.get(c.leftId)
+      }));
 
+      state.groups = restoredGroups;
+      state.activeGroupId = parsed.activeGroupId && validGroupIds.has(parsed.activeGroupId)
+        ? parsed.activeGroupId
+        : defaultGid;
       state.items = validItems;
       state.comparisons = validComparisons;
       currentPair = null;
+      lastPairKey = null;
       saveState();
-      updateBadge();
-      renderDataView();
-      alert(`復元が完了しました（商品: ${validItems.length}件、比較履歴: ${validComparisons.length}件）。`);
+      refreshCurrentView();
+      alert(`復元が完了しました（グループ: ${restoredGroups.length}件、商品: ${validItems.length}件、比較履歴: ${validComparisons.length}件）。`);
     } catch (err) {
       alert(`復元に失敗しました: ${err.message}`);
     }
@@ -699,7 +895,14 @@
 
   function init() {
     loadState();
+    ensureGroupsIntegrity();
+    renderGroupBar();
     updateBadge();
+
+    document.getElementById('select-active-group').addEventListener('change', (e) => switchGroup(e.target.value));
+    document.getElementById('btn-add-group').addEventListener('click', addNewGroup);
+    document.getElementById('btn-rename-group').addEventListener('click', renameActiveGroup);
+    document.getElementById('btn-delete-group').addEventListener('click', deleteActiveGroup);
 
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => window.switchTab(btn.dataset.tab));
@@ -764,20 +967,25 @@
     });
 
     document.getElementById('btn-clear-history').addEventListener('click', () => {
-      if (!confirm('登録商品は残したまま、比較履歴のみをすべてリセットしますか？')) return;
-      state.comparisons = [];
+      const group = getActiveGroup();
+      if (!confirm(`グループ「${group.name}」の比較履歴のみをすべてリセットしますか？`)) return;
+      state.comparisons = state.comparisons.filter((c) => c.groupId !== state.activeGroupId);
       saveState();
       renderDataView();
     });
 
     document.getElementById('btn-reset-all').addEventListener('click', () => {
-      if (!confirm('すべての商品データと比較履歴を完全に削除しますか？この操作は取り消せません。')) return;
-      state.items = [];
-      state.comparisons = [];
+      if (!confirm('すべてのグループの商品データと比較履歴を完全に削除しますか？この操作は取り消せません。')) return;
+      state = {
+        activeGroupId: DEFAULT_GROUP_ID,
+        groups: [{ id: DEFAULT_GROUP_ID, name: 'デフォルト' }],
+        items: [],
+        comparisons: []
+      };
       currentPair = null;
+      lastPairKey = null;
       saveState();
-      updateBadge();
-      renderDataView();
+      refreshCurrentView();
     });
 
     renderCompareView();
